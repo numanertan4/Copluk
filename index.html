@@ -133,4 +133,76 @@ card.appendChild(b);
 };
 loadListings();
 </script>
+  <script>
+const photoInput=document.createElement('input');
+photoInput.type='file';
+photoInput.accept='image/jpeg,image/png,image/webp';
+photoInput.id='productPhoto';
+photoInput.required=true;
+const photoLabel=document.createElement('label');
+photoLabel.textContent='Ürün fotoğrafı seç (maksimum 5 MB)';
+document.getElementById('form').prepend(photoLabel,photoInput);
+
+document.getElementById('form').onsubmit=async e=>{
+e.preventDefault();
+const {data:{session}}=await db.auth.getSession();
+if(!session){
+document.getElementById('sell').close();
+loginBox.showModal();
+return;
+}
+const file=photoInput.files[0];
+if(!file){alert('Fotoğraf seçmelisin.');return;}
+if(file.size>5242880){alert('Fotoğraf en fazla 5 MB olabilir.');return;}
+const ext={'image/jpeg':'jpg','image/png':'png','image/webp':'webp'}[file.type];
+if(!ext){alert('JPG, PNG veya WEBP fotoğraf seç.');return;}
+const path=session.user.id+'/'+crypto.randomUUID()+'.'+ext;
+const submit=e.target.querySelector('button[type="submit"]');
+submit.disabled=true;
+submit.textContent='Yükleniyor...';
+try{
+const {error:uploadError}=await db.storage.from('listing-images').upload(path,file);
+if(uploadError)throw uploadError;
+const {data:photo}=db.storage.from('listing-images').getPublicUrl(path);
+const {error}=await db.from('listings').insert({
+user_id:session.user.id,
+title:document.getElementById('name').value,
+price:Number(document.getElementById('price').value),
+category:document.getElementById('category').value,
+condition:document.getElementById('condition').value,
+city:document.getElementById('city').value,
+image_url:photo.publicUrl
+});
+if(error){
+await db.storage.from('listing-images').remove([path]);
+throw error;
+}
+e.target.reset();
+document.getElementById('sell').close();
+await loadListings();
+alert('Fotoğraflı ilanın yayınlandı!');
+}catch(error){alert(error.message);}
+finally{submit.disabled=false;submit.textContent='İlanı ekle';}
+};
+
+const previousRender=render;
+render=function(){
+previousRender();
+document.querySelectorAll('.product').forEach(card=>{
+const fav=card.querySelector('.fav');
+const match=fav?.getAttribute('onclick')?.match(/toggle\((\d+)\)/);
+if(!match)return;
+const listing=listingRows[Number(match[1])];
+if(!listing?.image_url)return;
+const old=card.querySelector('.photo');
+if(!old)return;
+const img=document.createElement('img');
+img.className='photo';
+img.src=listing.image_url;
+img.alt=listing.title;
+old.replaceWith(img);
+});
+};
+loadListings();
+</script>
 </html>
