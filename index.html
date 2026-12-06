@@ -54,5 +54,83 @@ $('category').innerHTML=cats.slice(1).map(c=>'<option>'+c+'</option>').join('');
 $('form').onsubmit=e=>{e.preventDefault();data.push([$('name').value,Number($('price').value),$('category').value,$('condition').value,$('city').value,'']);localStorage.setItem('coplukProducts',JSON.stringify(data));$('form').reset();$('sell').close();home();};
 render();
 </script>
-</body>
+</body><script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script>
+const db = supabase.createClient(
+'https://shapvacsgddgejojlxpx.supabase.co',
+'sb_publishable_4KouamVi6RZgT6J24RxnyQ_8lSf_i4W'
+);
+const loginBox=document.createElement('dialog');
+loginBox.innerHTML='<h2>Çöplük hesabım</h2><input id="emailLogin" type="email" placeholder="E-posta"><input id="passwordLogin" type="password" placeholder="Şifre (en az 6 karakter)"><button onclick="loginUser()">Giriş yap</button><button onclick="registerUser()">Üye ol</button><button onclick="loginBox.close()">Kapat</button><p id="authMessage"></p>';
+document.body.appendChild(loginBox);
+function message(t){document.getElementById('authMessage').textContent=t;}
+function credentials(){return {email:document.getElementById('emailLogin').value.trim(),password:document.getElementById('passwordLogin').value};}
+async function registerUser(){
+const {data,error}=await db.auth.signUp(credentials());
+message(error?error.message:data.session?'Üyelik başarılı.':'E-postana gelen doğrulama bağlantısını aç.');
+if(data.session){loginBox.close();await loadListings();}
+}
+async function loginUser(){
+const {error}=await db.auth.signInWithPassword(credentials());
+if(error){message(error.message);return;}
+loginBox.close();await loadListings();alert('Giriş başarılı!');
+}
+account=async function(){
+const {data:{session}}=await db.auth.getSession();
+if(session){if(confirm('Hesabından çıkış yapmak istiyor musun?')){await db.auth.signOut();await loadListings();}}
+else{message('');loginBox.showModal();}
+};
+let listingRows=[];
+async function loadListings(){
+const {data:rows,error}=await db.from('listings').select('*').order('created_at',{ascending:false});
+if(error){alert('İlanlar yüklenemedi: '+error.message);return;}
+listingRows=rows;
+data=rows.map(p=>[p.title,p.price,p.category,p.condition,p.city,'']);
+favs=[];
+home();
+}
+document.getElementById('form').onsubmit=async e=>{
+e.preventDefault();
+const {data:{session}}=await db.auth.getSession();
+if(!session){document.getElementById('sell').close();loginBox.showModal();return;}
+const {error}=await db.from('listings').insert({
+user_id:session.user.id,
+title:document.getElementById('name').value,
+price:Number(document.getElementById('price').value),
+category:document.getElementById('category').value,
+condition:document.getElementById('condition').value,
+city:document.getElementById('city').value
+});
+if(error){alert(error.message);return;}
+document.getElementById('form').reset();
+document.getElementById('sell').close();
+await loadListings();
+alert('İlanın yayınlandı!');
+};
+const originalRender=render;
+render=function(){
+originalRender();
+db.auth.getSession().then(({data:{session}})=>{
+if(!session)return;
+document.querySelectorAll('.product').forEach(card=>{
+const fav=card.querySelector('.fav');
+const match=fav?.getAttribute('onclick')?.match(/toggle\((\d+)\)/);
+if(!match)return;
+const listing=listingRows[Number(match[1])];
+if(!listing||listing.user_id!==session.user.id||card.querySelector('.deleteListing'))return;
+const b=document.createElement('button');
+b.className='deleteListing';
+b.textContent='İlanı sil';
+b.style.cssText='padding:10px;width:100%;background:#eee';
+b.onclick=async()=>{
+if(!confirm('İlan silinsin mi?'))return;
+const {error}=await db.from('listings').delete().eq('id',listing.id);
+if(error)alert(error.message);else await loadListings();
+};
+card.appendChild(b);
+});
+});
+};
+loadListings();
+</script>
 </html>
